@@ -1,0 +1,7 @@
+{
+  "appId": "com.quicksell.pos",
+  "appName": "QuickSell POS",
+  "receiptBaseUrl": "https://davidkasimilu.github.io/qs-pos-mobile/",
+  "orientation": "portrait",
+  "targetSdk": 34
+}

@@ -1,0 +1,19 @@
+{
+  "appId": "com.quicksell.pos",
+  "appName": "QuickSell POS",
+  "webDir": "www",
+  "backgroundColor": "#ffffff",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#0d9488",
+      "overlaysWebContent": false
+    }
+  }
+}

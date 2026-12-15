@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receipt</title>
+<style>
+  :root { --teal:#0d9488; --teal-dark:#0f766e; --teal-soft:#f0fdfa; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#f1f5f9; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color:var(--ink); }
+  .wrap { max-width: 440px; margin: 0 auto; padding: 20px 14px 40px; }
+  .card { background:#fff; border-radius:12px; padding:22px 20px; box-shadow:0 1px 3px rgba(0,0,0,.08); overflow:hidden; }
+  .card.pro { padding-top:0; }
+  .bar { height:6px; background:var(--teal); margin:0 -20px 18px; }
+  .brand { display:flex; align-items:center; gap:10px; }
+  .brand img { max-height:44px; max-width:120px; object-fit:contain; }
+  .brand .nm { font-size:1.05rem; font-weight:800; }
+  .sub { color:var(--muted); font-size:.8rem; margin-top:2px; }
+  .msg { text-align:center; padding:40px 10px; color:var(--muted); }
+  .big { margin:18px 0 6px; }
+  .big small { display:block; color:var(--muted); font-size:.8rem; }
+  .big strong { font-size:2rem; letter-spacing:-.02em; }
+  .item { display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-top:1px solid var(--line); font-size:.92rem; }
+  .item small { display:block; color:var(--muted); font-size:.78rem; }
+  .rm { font-style:italic; }
+  .row { display:flex; justify-content:space-between; padding:3px 0; font-size:.9rem; }
+  .row.mut { color:var(--muted); }
+  .row.grand { font-weight:800; font-size:1.05rem; border-top:1px solid var(--line); margin-top:6px; padding-top:9px; }
+  .charged { background:var(--teal-soft); border-radius:8px; padding:10px 12px; margin-top:14px; font-size:.9rem; }
+  .charged .row { padding:2px 0; }
+  .charged .ref { color:var(--muted); font-size:.78rem; }
+  .kv { margin-top:16px; border-top:1px solid var(--line); }
+  .kv .row { padding:7px 0; border-bottom:1px solid var(--line); font-size:.84rem; }
+  .kv .row span:first-child { color:var(--muted); }
+  .kv .row span:last-child { font-weight:700; text-align:right; }
+  .h { font-size:.7rem; font-weight:800; letter-spacing:.07em; color:var(--teal-dark); margin:16px 0 4px; }
+  .meta { background:#f1f5f9; border-radius:8px; padding:10px 12px; font-size:.82rem; line-height:1.7; margin-top:14px; }
+  .meta span { color:var(--muted); }
+  .bill b { font-size:.95rem; }
+  .bill div { font-size:.82rem; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; margin-top:14px; font-size:.84rem; }
+  th { background:var(--teal); color:#fff; text-align:left; padding:7px 6px; font-size:.72rem; letter-spacing:.03em; }
+  th.n, td.n { text-align:right; }
+  td { padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td small { display:block; color:var(--muted); font-size:.74rem; }
+  .gt { display:flex; justify-content:space-between; border-top:2px solid var(--teal); margin-top:6px; padding-top:8px; font-weight:800; color:var(--teal-dark); }
+  .sig { margin-top:30px; border-top:1px solid var(--ink); padding-top:3px; font-size:.75rem; color:var(--muted); width:60%; }
+  .thanks { text-align:center; color:var(--muted); font-size:.8rem; margin-top:18px; white-space:pre-line; }
+  button { margin-top:18px; width:100%; height:46px; border:0; border-radius:8px; background:var(--teal); color:#fff; font-weight:700; font-size:.95rem; cursor:pointer; }
+  @media print { body { background:#fff; } .card { box-shadow:none; } button { display:none; } }
+</style>
+</head>
+<body>
+<div class="wrap"><div class="card" id="card"><div class="msg">Loading receipt...</div></div></div>
+<script>
+(function () {
+  var SUPABASE_URL = 'https://nceblfeenegfzebeiivx.supabase.co';
+  var ANON_KEY = 'sb_publishable_wc82l8uhVqffrUhY3-XTng_GtISnSLx';
+  var card = document.getElementById('card');
+  var id = new URLSearchParams(location.search).get('o') || '';
+
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function money(n) { return (Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  var METHODS = { cash: 'Cash', mpesa: 'Mobile Money', card: 'Card' };
+  function fail(t) { card.innerHTML = '<div class="msg">' + esc(t) + '</div>'; }
+  function safeUrl(u) { return /^https:\/\//i.test(u || '') ? u : ''; }
+
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return fail('This receipt link is not valid.');
+
+  // defaults = what the page showed before "Design receipt" existed
+  var DEF = { show_address: true, show_phone: true, show_customer: true, product_code: false, product_name: true, line_number: false,
+    total_products: false, total_quantity: false, item_remarks: true, payment_reference: true, receipt_comments: false,
+    customer_signature: false, print_gross_total: false, hide_included_tax: false, show_logo: true };
+
+  fetch(SUPABASE_URL + '/rest/v1/rpc/get_public_receipt', {
+    method: 'POST',
+    headers: { apikey: ANON_KEY, Authorization: 'Bearer ' + ANON_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_order_id: id })
+  }).then(function (r) { return r.ok ? r.json() : Promise.reject(); }).then(function (d) {
+    if (!d || !d.order) return fail('Receipt not found. If the sale was just made, try again in a minute.');
+    var o = d.order, s = d.shop || {}, t = d.template || null, cur = s.currency || '';
+    var dz = Object.assign({}, DEF, (t && t.design) || {});
+    var pro = !!t && t.ereceipt_format === 'professional';
+    var name = (t && t.business_name) || s.name || 'Receipt';
+    var logo = dz.show_logo !== false && t ? safeUrl(t.ereceipt_logo_url) : '';
+    var when = new Date(o.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    var cust = dz.show_customer !== false && d.customer && d.customer.name ? d.customer : null;
+    var caddr = cust ? [cust.address, cust.city].filter(function (x) { return x && String(x).trim(); }).join(', ') : '';
+    var cashier = (!t || t.show_cashier_name !== false) && d.cashier ? d.cashier : '';
+    var items = d.items || [];
+    var gross = items.reduce(function (a, i) { return a + Number(i.quantity) * Number(i.unit_price); }, 0);
+    var showTax = Number(o.tax_amount) && (!t || t.show_tax_breakdown !== false) && !dz.hide_included_tax;
+    document.title = 'Receipt ' + o.receipt_no;
+
+    function chargeLines(ord) {
+      var c = ord.charge_details;
+      if (typeof c === 'string') { try { c = JSON.parse(c); } catch (e) { c = null; } }
+      if (c && c.length) return c.filter(function (l) { return Number(l.amount) > 0; });
+      return Number(ord.charge_amount) > 0 ? [{ name: 'Charges', amount: ord.charge_amount }] : [];
+    }
+    function title(i, n) {
+      var code = dz.product_code && i.code ? String(i.code) : '';
+      var t1 = dz.product_name === false && code ? code : (i.product_name || 'Item');
+      return (dz.line_number ? (n + 1) + '. ' : '') + esc(t1);
+    }
+    function sub(i) {
+      var code = dz.product_code && i.code && dz.product_name !== false ? 'Code: ' + esc(i.code) : '';
+      var rm = dz.item_remarks !== false && i.remark ? '<span class="rm">Remark: ' + esc(i.remark) + '</span>' : '';
+      return [code, rm].filter(Boolean).join('<br>');
+    }
+
+    var totals =
+      (dz.print_gross_total && items.length ? '<div class="row mut"><span>Gross total</span><span>' + money(gross) + '</span></div>' : '') +
+      '<div class="row mut"><span>Subtotal</span><span>' + money(o.subtotal) + '</span></div>' +
+      (Number(o.discount_amount) ? '<div class="row mut"><span>Discount</span><span>-' + money(o.discount_amount) + '</span></div>' : '') +
+      (showTax ? '<div class="row mut"><span>Tax</span><span>' + money(o.tax_amount) + '</span></div>' : '') +
+      chargeLines(o).map(function (l) { return '<div class="row mut"><span>' + esc(l.name) + '</span><span>' + money(l.amount) + '</span></div>'; }).join('');
+    var counts =
+      (dz.total_products ? '<div class="row mut"><span>Total products</span><span>' + items.length + '</span></div>' : '') +
+      (dz.total_quantity ? '<div class="row mut"><span>Total quantity</span><span>' + items.reduce(function (a, i) { return a + Number(i.quantity || 0); }, 0) + '</span></div>' : '');
+    var pays = (d.payments || []).map(function (p) {
+      return { l: METHODS[p.payment_method] || p.payment_method, a: money(p.amount), ref: dz.payment_reference !== false ? p.reference_code : '' };
+    });
+    var tail =
+      (dz.receipt_comments ? '<div class="h">COMMENTS</div><div style="height:46px;border-bottom:1px solid var(--line)"></div>' : '') +
+      (dz.customer_signature ? '<div class="sig">Customer signature</div>' : '') +
+      (t && t.footer_text ? '<div class="thanks">' + esc(t.footer_text) + '</div>' : (!t ? '<div class="thanks">Thank you for shopping with us!</div>' : '')) +
+      '<button onclick="window.print()">Print / Save as PDF</button>';
+    var head = [s.address && dz.show_address !== false ? esc(s.address) : '', s.phone && dz.show_phone !== false ? 'Tel: ' + esc(s.phone) : '', t && t.tax_pin ? 'PIN: ' + esc(t.tax_pin) : '', t && t.header_text ? esc(t.header_text) : '']
+      .filter(Boolean).map(function (x) { return '<div class="sub">' + x + '</div>'; }).join('');
+
+    if (!pro) {
+      // STANDARD: big total, simple lines, "Amount charged" box, details list
+      card.className = 'card';
+      card.innerHTML =
+        '<div class="brand">' + (logo ? '<img src="' + esc(logo) + '" alt="">' : '') + '<span class="nm">' + esc(name) + '</span></div>' + head +
+        '<div class="big"><small>Total' + (cur ? ' (' + esc(cur) + ')' : '') + '</small><strong>' + money(o.total) + '</strong></div>' +
+        items.map(function (i, n) {
+          return '<div class="item"><div>' + title(i, n) + '<small>' + Number(i.quantity) + ' x ' + money(i.unit_price) + (sub(i) ? '<br>' + sub(i) : '') + '</small></div><span>' + money(i.total) + '</span></div>';
+        }).join('') +
+        '<div style="border-top:1px solid var(--line);margin-top:2px;padding-top:8px;">' + totals +
+        '<div class="row grand"><span>Grand total</span><span>' + money(o.total) + '</span></div>' + counts + '</div>' +
+        (pays.length ? '<div class="charged">' + pays.map(function (p) {
+          return '<div class="row"><span>Amount charged &middot; ' + esc(p.l) + '</span><strong>' + esc(cur) + ' ' + p.a + '</strong></div>' + (p.ref ? '<div class="ref">Ref: ' + esc(p.ref) + '</div>' : '');
+        }).join('') + '</div>' : '') +
+        '<div class="kv"><div class="row"><span>Receipt no</span><span>' + esc(o.receipt_no) + '</span></div>' +
+        (cust ? '<div class="row"><span>Customer</span><span>' + esc(cust.name) + '</span></div>' +
+          (cust.phone ? '<div class="row"><span>Phone</span><span>' + esc(cust.phone) + '</span></div>' : '') +
+          (caddr ? '<div class="row"><span>Address</span><span>' + esc(caddr) + '</span></div>' : '') +
+          (cust.email ? '<div class="row"><span>Email</span><span>' + esc(cust.email) + '</span></div>' : '') : '') +
+        (cashier ? '<div class="row"><span>Cashier</span><span>' + esc(cashier) + '</span></div>' : '') +
+        '<div class="row"><span>Date</span><span>' + esc(when) + '</span></div></div>' + tail;
+    } else {
+      // PROFESSIONAL: top bar, shaded details box, "invoiced to", table with header row
+      card.className = 'card pro';
+      card.innerHTML =
+        '<div class="bar"></div>' +
+        '<div class="brand">' + (logo ? '<img src="' + esc(logo) + '" alt="">' : '') + '<span class="nm">' + esc(name) + '</span></div>' + head +
+        '<div class="meta"><div><span>Receipt no:</span> <b>' + esc(o.receipt_no) + '</b></div>' +
+        (cashier ? '<div><span>Cashier:</span> <b>' + esc(cashier) + '</b></div>' : '') +
+        '<div><span>Date:</span> <b>' + esc(when) + '</b></div></div>' +
+        (cust ? '<div class="h">INVOICED TO</div><div class="bill"><b>' + esc(cust.name) + '</b>' +
+          (caddr ? '<div>' + esc(caddr) + '</div>' : '') + (cust.phone ? '<div>' + esc(cust.phone) + '</div>' : '') +
+          (cust.email ? '<div>' + esc(cust.email) + '</div>' : '') + '</div>' : '') +
+        '<table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Total</th></tr></thead><tbody>' +
+        items.map(function (i, n) {
+          return '<tr><td>' + title(i, n) + (sub(i) ? '<small>' + sub(i) + '</small>' : '') + '</td><td class="n">' + Number(i.quantity) + '</td><td class="n">' + money(i.unit_price) + '</td><td class="n">' + money(i.total) + '</td></tr>';
+        }).join('') + '</tbody></table>' +
+        '<div style="margin-top:10px;">' + totals + counts + '</div>' +
+        '<div class="gt"><span>Grand total' + (cur ? ' (' + esc(cur) + ')' : '') + '</span><span>' + money(o.total) + '</span></div>' +
+        (pays.length ? '<div class="h">PAYMENT</div>' + pays.map(function (p) {
+          return '<div class="row"><span>' + esc(p.l) + (p.ref ? ' (' + esc(p.ref) + ')' : '') + '</span><span>' + p.a + '</span></div>';
+        }).join('') : '') + tail;
+    }
+  }).catch(function () { fail('Could not load this receipt. Check your connection and try again.'); });
+})();
+</script>
+</body>
+</html>
