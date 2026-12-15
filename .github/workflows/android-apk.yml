@@ -1,0 +1,108 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build web bundle (www)
+        run: node scripts/prepare-web.mjs
+
+      - name: Create Android project
+        run: npx cap add android
+
+      - name: Customise Android project
+        run: node scripts/patch-android.mjs
+
+      - name: Sync web assets + plugins
+        run: npx cap sync android
+
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            {
+              echo "QS_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
+              echo "QS_KEYSTORE_PASSWORD=$KS_PASS"
+              echo "QS_KEY_ALIAS=$KS_ALIAS"
+              echo "QS_KEY_PASSWORD=$KEY_PASS"
+            } >> "$GITHUB_ENV"
+            echo "Signing with your private key (GitHub secrets)."
+          else
+            echo "QS_KEYSTORE_PATH=$GITHUB_WORKSPACE/keystore/qspos-test.jks" >> "$GITHUB_ENV"
+            echo "Signing with the bundled TEST key."
+          fi
+
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Name the APK
+        id: name
+        run: |
+          V=$(grep -o 'versionName "[^"]*"' android/app/build.gradle | cut -d'"' -f2)
+          C=$(grep -o 'versionCode [0-9]*' android/app/build.gradle | cut -d' ' -f2)
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/QuickSellPOS-v${V}-${C}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/QuickSellPOS-latest.apk"
+          echo "file=QuickSellPOS-v${V}-${C}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${V}-build${C}" >> "$GITHUB_OUTPUT"
+          echo "version=${V}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.name.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: QuickSell POS v${{ steps.name.outputs.version }} (${{ github.ref_name }})
+          make_latest: true
+          files: |
+            dist/${{ steps.name.outputs.file }}.apk
+            dist/QuickSellPOS-latest.apk
+          body: |
+            **Download APK:** [${{ steps.name.outputs.file }}.apk](https://github.com/${{ github.repository }}/releases/download/${{ steps.name.outputs.tag }}/${{ steps.name.outputs.file }}.apk)
+
+            Always-newest link: https://github.com/${{ github.repository }}/releases/latest/download/QuickSellPOS-latest.apk
+
+            Branch: `${{ github.ref_name }}` · Commit: `${{ github.sha }}`
+            Install over the previous version; data and login are kept.
+
+      - name: Download links in run summary
+        run: |
+          {
+            echo "### APK ready"
+            echo "- [Download this build](https://github.com/${{ github.repository }}/releases/download/${{ steps.name.outputs.tag }}/${{ steps.name.outputs.file }}.apk)"
+            echo "- [Newest APK (stable link)](https://github.com/${{ github.repository }}/releases/latest/download/QuickSellPOS-latest.apk)"
+            echo "- [All releases](https://github.com/${{ github.repository }}/releases)"
+          } >> "$GITHUB_STEP_SUMMARY"
