@@ -409,3 +409,18 @@
 
 /* receipt: customer remark + lines */
 .rv-remark, .tk-remark { font-size: 0.92em; font-style: italic; color: #6b7280; margin-top: 2px; word-break: break-word; }
+
+/* ---- PIN screen: teal, white logo, keys and dots in translucent white ---- */
+#screen-pin-lock .lock-icon { width: min(96px, 26vw); margin-bottom: clamp(14px, 2.5vh, 24px); }
+#screen-pin-lock .lock-title { font-size: 1.5rem; font-weight: 800; letter-spacing: 0.2px; line-height: 1.15; margin-bottom: 6px; }
+#screen-pin-lock .lock-sub { font-size: 0.95rem; opacity: 0.85; margin-bottom: clamp(18px, 3.5vh, 32px); }
+#screen-pin-lock .pin-dot { border: 2px solid rgba(255, 255, 255, 0.6); background: transparent; }
+#screen-pin-lock .pin-dot.filled { background: #ffffff; border-color: #ffffff; box-shadow: 0 0 8px rgba(255, 255, 255, 0.8); }
+#screen-pin-lock .pin-key-btn { background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.2); color: #ffffff; }
+#screen-pin-lock .pin-key-btn:active { background: rgba(255, 255, 255, 0.35); }
+
+/* tap the role in the menu: the person's name shows for 2 seconds */
+.drawer-name { cursor: pointer; }
+.drawer-header { position: relative; }
+#drawer-name-tip { position: absolute; left: 16px; top: 100%; margin-top: -6px; z-index: 5; background: rgba(15, 23, 42, 0.92); color: #fff; font-size: 0.8rem; font-weight: 600; padding: 6px 10px; border-radius: 8px; max-width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+#drawer-name-tip.show { opacity: 1; }

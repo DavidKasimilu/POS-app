@@ -42,11 +42,12 @@
   <!-- ===================================================================== -->
   <!-- 0. SCREEN LOCK / 4-DIGIT PIN ENTRY OVERLAY -->
   <!-- ===================================================================== -->
-  <section id="screen-pin-lock" class="screen hidden" style="z-index:999; background:#ffffff; color:var(--text-main); align-items:center; justify-content:center;">
+  <section id="screen-pin-lock" class="screen hidden" style="z-index:999; background:#0f766e; color:#ffffff; align-items:center; justify-content:center;">
     <div class="pin-lock-inner" style="text-align:center; padding:20px; width:100%;">
-      <img id="lock-icon" class="lock-icon" src="./assets/splash-logo.png" alt="QuickSell" />
-      <p id="lock-shop-name" style="font-size:0.95rem; font-weight:600; color:var(--primary-teal-deep); margin-bottom:4px;"></p>
-      <p style="font-size:0.9rem; color:#374151; margin-bottom:24px;">Enter PIN</p>
+      <img id="lock-icon" class="lock-icon" src="./assets/pin-logo.png" alt="QuickSell" />
+      <p id="lock-shop-name" hidden></p>
+      <p class="lock-title">TERMINAL LOCKED</p>
+      <p class="lock-sub">Enter your 4-digit PIN</p>
 
       <div id="pin-dots-wrap" class="pin-dots-wrap">
         <span class="pin-dot"></span>

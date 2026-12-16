@@ -495,12 +495,34 @@ function bindNavigationEvents() {
 }
 
 // Drawer header: who is signed in, the name of this POS device and the shop; footer: POS key and app version
+function bindDrawerRoleTip() {
+  const el = document.getElementById('drawer-user-role');
+  if (!el || el.dataset.tipBound) return;
+  el.dataset.tipBound = '1';
+  let timer = null;
+  el.addEventListener('click', () => {
+    const who = el.dataset.person;
+    if (!who) return;
+    let tip = document.getElementById('drawer-name-tip');
+    if (!tip) { tip = document.createElement('div'); tip.id = 'drawer-name-tip'; el.parentElement.appendChild(tip); }
+    tip.textContent = who;
+    tip.classList.add('show');
+    clearTimeout(timer);
+    timer = setTimeout(() => tip.classList.remove('show'), 2000);
+  });
+}
+
 function paintDrawer() {
-  const roleName = String(Auth.currentProfile?.role || 'cashier');
-  const firstName = String(Auth.currentProfile?.full_name || '').trim().split(/\s+/)[0];
+  bindDrawerRoleTip();
+  // the menu shows the role (Admin, Cashier, or the name of the custom role); tapping it shows the person's name for 2 s
+  const rawRole = String(Auth.currentProfile?.access_role?.name || Auth.currentProfile?.role || 'cashier').replace(/[_-]+/g, ' ').trim();
+  const roleName = /^(admin|administrator|owner)$/i.test(rawRole) ? 'Admin' : rawRole.charAt(0).toUpperCase() + rawRole.slice(1);
+  const fullName = String(Auth.currentProfile?.full_name || '').trim();
   const t = Terminal.get();
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  set('drawer-user-role', firstName || roleName);
+  set('drawer-user-role', roleName);
+  const roleEl = document.getElementById('drawer-user-role');
+  if (roleEl) roleEl.dataset.person = fullName || String(Auth.currentProfile?.email || '');
   set('drawer-device-id', t ? t.name : 'POS (not registered)');
   set('drawer-shop-name', Auth.currentShop?.name || 'QuickSell Terminal');
   document.getElementById('drawer-shop-btn')?.classList.toggle('multi', ShopSwitch.options().length > 1);
