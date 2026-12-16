@@ -24,6 +24,7 @@ import { ShopSwitch } from './shop-switch.js';
 import { PosLayout } from './pos-layout.js';
 import { ReceiptDesign } from './receipt-design.js';
 import { Charges, chargeLinesOf } from './charges.js';
+import { StoreSettings } from './store-settings.js';
 
 let pendingEmail = '';
 let currentCustomizingProduct = null;
@@ -559,8 +560,9 @@ function bootTerminal() {
     // the receipt design set in the back office: fetched now and whenever the phone gets back online / comes back to the screen
     ReceiptDesign.refresh();
     Charges.refresh();
-    window.addEventListener('online', () => { ReceiptDesign.refresh(); Charges.refresh(); });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ReceiptDesign.refresh(); Charges.refresh(); } });
+    StoreSettings.refresh();       // the other Back Office settings (switches, software setup, QR); stored, not acted on yet
+    window.addEventListener('online', () => { ReceiptDesign.refresh(); Charges.refresh(); StoreSettings.refresh(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ReceiptDesign.refresh(); Charges.refresh(); StoreSettings.refresh(); } });
     const refreshRights = () => Auth.refreshAccessRole().then((changed) => { if (changed) applyRoleAccess(); });
     setInterval(refreshRights, 90000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshRights(); });
