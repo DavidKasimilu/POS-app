@@ -43,6 +43,7 @@ function setBusy(on) {
 
 async function finalize(payments, change) {
   if (busy) return false;
+  if (window.__qsBillingBlocked) { window.dispatchEvent(new CustomEvent('qs:billing-blocked')); return false; }   // an old ticket cannot be paid either
   saleEmail = Cart.selectedCustomer?.email || '';   // captured now: the ticket is cleared by the sale
   setBusy(true);
   try {

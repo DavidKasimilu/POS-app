@@ -17,6 +17,7 @@ import { Customers } from './customers.js';
 import { UI } from './ui.js';
 import { StaffCache } from './staff-cache.js';
 import { Terminal } from './terminal.js';
+import { Seats } from './seats.js';
 import { Scanner } from './scanner.js';
 import { CatalogUI } from './catalog-ui.js';
 import { SettingsUI } from './settings-ui.js';
@@ -556,6 +557,7 @@ function bootTerminal() {
   if (!bootedOnce) {
     bootedOnce = true;
     Terminal.startHeartbeat();     // also gives a new phone its own POS name
+    Seats.start();                 // device limit + subscription state set in the Developer dashboard (does nothing until a business has a subscription)
     window.addEventListener('qs:terminal-registered', (e) => UI.toast(`This phone is now "${e.detail.name}". You can rename it in Settings > POS device.`));
     // the receipt design set in the back office: fetched now and whenever the phone gets back online / comes back to the screen
     ReceiptDesign.refresh();

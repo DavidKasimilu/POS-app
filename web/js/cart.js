@@ -26,6 +26,10 @@ export const Cart = {
 
   addItem(product, quantity = 1, customPrice = null, discountVal = 0, discountType = 'pct', remark = '') {
     // No open shift => nothing can be sold (the database enforces this too)
+    if (window.__qsBillingBlocked) {           // subscription over / suspended (Developer dashboard): no NEW sales
+      window.dispatchEvent(new CustomEvent('qs:billing-blocked'));
+      return false;
+    }
     if (window.__qsSalesBlocked) {
       window.dispatchEvent(new CustomEvent('qs:need-shift'));
       return false;

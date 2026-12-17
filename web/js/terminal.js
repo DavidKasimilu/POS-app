@@ -30,6 +30,8 @@ function fingerprint() {
 const notify = () => window.dispatchEvent(new CustomEvent('qs:terminal-updated'));
 
 export const Terminal = {
+  fingerprint() { return fingerprint(); },
+
   get() {
     try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; }
   },
