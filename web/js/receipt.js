@@ -7,6 +7,18 @@ import { Prefs } from './prefs.js';
 import { Doc, docFromHtml } from './escpos.js';
 import { runJob, printToPrinter } from './printing.js';
 import { ReceiptDesign, receiptParts } from './receipt-design.js';
+import { StoreSettings } from './store-settings.js';
+import { makeQr, qrSvg, qrBitmap, qrContent } from './qr.js';
+
+// Back Office > Business settings > Print QR code in receipt. null = nothing to print (switched off / no valid link).
+function receiptQr(order) {
+  try {
+    const cfg = StoreSettings.qr();
+    const url = qrContent(cfg, order);
+    const qr = url ? makeQr(url) : null;
+    return qr ? { qr, caption: String(cfg.label_text || '').trim(), size: Number(cfg.qr_size) || 120 } : null;
+  } catch (e) { return null; }
+}
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -69,6 +81,7 @@ export function buildReceiptHtml(order, items, payments, paperWidth) {
   ${P.signature ? '<div class="sig s">Customer signature</div>' : ''}
   <hr>
   ${P.footerText ? `<div class="c">${esc(P.footerText)}</div>` : ''}
+  ${(() => { const q = receiptQr(order); return q ? `<div class="c" style="margin-top:6px">${qrSvg(q.qr, Math.min(q.size, printable * 3))}${q.caption ? `<div>${esc(q.caption)}</div>` : ''}</div>` : ''; })()}
 </body></html>`;
 }
 
@@ -120,6 +133,12 @@ export function buildReceiptDoc(order, items, payments, chars, printer) {
   if (P.signature) { d.blank(2); d.text('-'.repeat(Math.min(d.chars, 24))); d.text('Customer signature'); }
   d.rule();
   if (P.footerText) d.center(P.footerText);
+  const q = receiptQr(order);
+  if (q) {
+    d.blank(1);
+    d.image(qrBitmap(q.qr, paperPx, q.size));
+    if (q.caption) d.center(q.caption);
+  }
   return d;
 }
 
@@ -138,6 +157,8 @@ function receiptJob(order, items, payments) {
 // opts.auto: called right after a sale is paid (only printers with "Automatically print receipt" are used)
 export async function printReceipt(order, items, payments, opts = {}) {
   await ReceiptDesign.prepare().catch(() => {});      // product codes and the logo bitmaps (from the phone, fast)
+  // Back Office > Software setup > "Auto-print receipt" switched OFF stops automatic printing (the Print button still works)
+  if (opts.auto && StoreSettings.software().auto_print_receipt === false) return Promise.resolve();
   return runJob(receiptJob(order, items, payments), { auto: !!opts.auto });
 }
 

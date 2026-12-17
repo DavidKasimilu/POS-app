@@ -2,6 +2,13 @@ import { Net } from './net.js';
 import { IDB } from './idb.js';
 import { supabase, Auth } from './auth.js';
 import { CONFIG } from './config.js';
+import { StoreSettings } from './store-settings.js';
+
+// Back Office > Software setup > "Offline sync interval" (seconds, kept between 10 and 600); the app default when not set
+function pollMs() {
+  const s = Number(StoreSettings.software().offline_sync_interval_sec);
+  return s >= 10 ? Math.min(600, s) * 1000 : (CONFIG.SYNC?.POLL_INTERVAL_MS || 30000);
+}
 import { upsertCustomerRow } from './customer-db.js';
 
 export const SyncEngine = {
@@ -115,6 +122,18 @@ export const SyncEngine = {
     } catch (e) { console.warn('[Sync] Item remarks not stored:', e); }
   },
 
+  _armTimer() {
+    if (this.timer) clearInterval(this.timer);
+    // nothing runs while the app is in the background (saves battery and data); it catches up when it comes back
+    this._pollMs = pollMs();
+    this.timer = setInterval(() => {
+      if (Net.up() && document.visibilityState !== 'hidden') {
+        this.pullDeltas();
+        this.syncPendingData();
+      }
+    }, this._pollMs);
+  },
+
   startBackgroundSync() {
     const shopId = this.getActiveShopId();
     if (shopId) {
@@ -127,16 +146,11 @@ export const SyncEngine = {
       this._refreshShiftHistoryCache();    // throttled: makes sure the last 10 shifts are on the device
     }
 
-    if (this.timer) clearInterval(this.timer);
-    // nothing runs while the app is in the background (saves battery and data); it catches up when it comes back
-    this.timer = setInterval(() => {
-      if (Net.up() && document.visibilityState !== 'hidden') {
-        this.pullDeltas();
-        this.syncPendingData();
-      }
-    }, CONFIG.SYNC?.POLL_INTERVAL_MS || 30000);
+    this._armTimer();
     if (!this._visBound) {
       this._visBound = true;
+      // the shop changed the interval in Back Office: pick it up without a restart
+      window.addEventListener('qs:store-settings-refreshed', () => { if (this.timer && pollMs() !== this._pollMs) this._armTimer(); });
       // the connection is back (see net.js): send everything that was saved on the device right away
       window.addEventListener('qs:net-up', () => { this.syncPendingData(); this.pullDeltas(); });
       document.addEventListener('visibilitychange', () => {
