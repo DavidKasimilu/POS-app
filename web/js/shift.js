@@ -363,6 +363,20 @@ export const Shift = {
     } catch (e) { /* best-effort local cache only */ }
   },
 
+  // Removes a shift that only exists on this device (the server never accepted it) together with its waiting queue entries.
+  // Only allowed while no sale is still waiting for it (the caller checks), because those sales could not be sent any more.
+  async dropLocalShift(id) {
+    if (!isLocalId(id)) return;
+    for (const it of await IDB.getOutbox()) {
+      if ((it.type === 'OPEN_SHIFT' && it.payload?.localId === id) || (it.type === 'CLOSE_SHIFT' && it.payload?.shift_id === id)) await IDB.removeOutboxItem(it.id);
+    }
+    await IDB.removeShiftHistoryEntry(id);
+    if (this.state.shift?.id === id) {
+      this.closingLocally = true;
+      try { this.apply({ loaded: true, required: true, shift: null, unavailable: false }); } finally { this.closingLocally = false; }
+    }
+  },
+
   // ------------------------------------------------------------------ UI
   // Start flow: "Open Shift" (amount) -> "Start Shift" (are you sure?) -> shift opens.
   async beginStart() {

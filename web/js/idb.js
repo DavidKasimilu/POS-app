@@ -491,5 +491,7 @@ export const IDB = {
     };
     return this.putItem('outbox', queueItem);
   },
-  async removeOutboxItem(id) { return this.deleteItem('outbox', id); }
+  async removeOutboxItem(id) { return this.deleteItem('outbox', id); },
+  async updateOutboxItem(item) { return this.putItem('outbox', item); },
+  async removeShiftHistoryEntry(id) { return this.deleteItem('cash_shifts', id); }
 };

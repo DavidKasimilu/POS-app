@@ -8,6 +8,7 @@ import { printHtmlDoc } from './receipt.js';
 import { Prefs } from './prefs.js';
 import { IDB } from './idb.js';
 import { Net } from './net.js';
+import { SyncEngine } from './sync.js';
 import {
   isLocalId, withTimeout, fillNames, getShiftNumber, setShiftNumber, pendingForShift,
   baseRep, zeroRep, addOrders, finalizeRep,
@@ -378,6 +379,11 @@ const fmtDay = (d) => d.toLocaleDateString('en-US', { month: 'short', day: '2-di
 const fmtTime = (d) => d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 const CLOCK = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l3.5 3.5"/></svg>';
 
+// Orange "not synced" mark for a shift (or a shift close) that is still only on this device
+const SYNC_ICON = '<svg class="sh-sync" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-left:6px" role="img" aria-label="Not synced yet"><title>Not synced yet</title><path d="M21 12a9 9 0 0 0-15.5-6.2L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.2L21 16"/><path d="M16 16h5v5"/></svg>';
+let syncState = { open: new Map(), close: new Map() };
+const unsynced = (x) => isLocalId(x.id) || syncState.open.has(x.id) || syncState.close.has(x.id);
+
 // Shared by the live (online) list and the offline/fallback cache so both look the same.
 function renderHistoryRows(rows) {
   if (!rows.length) return '<p class="cm-empty">No shifts found.</p>';
@@ -386,7 +392,7 @@ function renderHistoryRows(rows) {
     const range = `${fmtTime(o)} - ${x.closed_at ? fmtTime(new Date(x.closed_at)) : 'Open'}`;
     // the list stays clean (date and time only); who opened and who closed is in the report you get by tapping a shift
     return `<button type="button" class="sh-item" data-i="${i}"><span class="sh-ico">${CLOCK}</span>
-      <span class="sh-txt"><b>${esc(fmtDay(o))}</b><small>${esc(range)}</small></span></button>`;
+      <span class="sh-txt"><b>${esc(fmtDay(o))}${unsynced(x) ? SYNC_ICON : ''}</b><small>${esc(range)}</small></span></button>`;
   }).join('');
 }
 
@@ -403,6 +409,7 @@ async function openHistory() {
   const shopId = Auth.currentShop?.id;
 
   // 1) instant: the copy kept on this device
+  syncState = await SyncEngine.shiftSyncState();
   const saved = await localHistory(shopId);
   historyRows = saved;
   box.innerHTML = saved.length ? renderHistoryRows(saved) : '<p class="cm-empty"><span class="qs-spin"></span> Loading...</p>';
@@ -443,6 +450,43 @@ async function openHistory() {
   }
 }
 
+// A shift (or a shift close) that is still only on this device: say so, say why when the server refused it, and offer the way out
+async function paintSyncNotice(x) {
+  const body = $('sd-body');
+  if (!body) return;
+  body.querySelector('.sd-sync')?.remove();
+  syncState = await SyncEngine.shiftSyncState();
+  if (!unsynced(x)) return;
+  const local = isLocalId(x.id);
+  const item = syncState.open.get(x.id) || syncState.close.get(x.id) || null;
+  let waiting = 0;
+  try { waiting = (await IDB.getPendingOrders()).filter((o) => o.shift_id === x.id).length; } catch (e) { /* ignore */ }
+  const canRemove = local && waiting === 0 && (!item || !!item.last_error);
+  body.insertAdjacentHTML('afterbegin', `<div class="cm-card sd-sync" style="border-left:4px solid #f59e0b;">
+    <h4>${SYNC_ICON.replace('margin-left:6px', 'margin-right:6px')}Not synced yet</h4>
+    <p style="margin:6px 0;font-size:.9rem;">${local ? 'This shift is saved on this phone but has not reached the server yet.' : 'This shift was closed on this phone, but the closing has not reached the server yet.'}
+      ${item?.last_error ? `<br><b>The server said:</b> ${esc(item.last_error)}` : (Net.up() ? '' : '<br>It will be sent automatically when the phone is online.')}
+      ${waiting ? `<br>${waiting} sale${waiting === 1 ? '' : 's'} made in this shift ${waiting === 1 ? 'is' : 'are'} waiting for it.` : ''}</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn-primary-blue" id="btn-sd-syncnow" style="padding:0 16px;height:40px;">Sync now</button>
+      ${canRemove ? '<button type="button" id="btn-sd-remove" style="padding:8px 14px;background:none;border:1px solid #ef4444;color:#ef4444;border-radius:8px;">Remove from this phone</button>' : ''}
+    </div></div>`);
+  $('btn-sd-syncnow')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'Syncing...';
+    try { await SyncEngine.syncPendingData(); } catch (err) { /* the notice below shows what happened */ }
+    syncState = await SyncEngine.shiftSyncState();
+    const after = (await localHistory(Auth.currentShop?.id)).find((r) => r.id === x.id);
+    if (!after) { UI.toast('Synced'); openHistory(); return; }
+    paintSyncNotice(x);
+  });
+  $('btn-sd-remove')?.addEventListener('click', async () => {
+    if (!(await UI.confirm('Remove this shift from this phone? It never reached the server, so it will not appear in Back Office.', { title: 'Remove shift', okLabel: 'Remove' }))) return;
+    await Shift.dropLocalShift(x.id);
+    UI.toast('Shift removed from this phone');
+    openHistory();
+  });
+}
+
 async function openShiftDetail(x) {
   openSub('screen-shift-detail');
   detailRep = null;
@@ -452,11 +496,13 @@ async function openShiftDetail(x) {
   try {
     detailRep = await compute(x, { network: false });          // instant, from the device
     render(detailRep, 'sd-body');
+    paintSyncNotice(x);
     if (Net.up()) {
       const fresh = await compute(x);
       if (seq !== detailSeq) return;
       detailRep = fresh;
       render(fresh, 'sd-body');
+      paintSyncNotice(x);
     }
   } catch (err) {
     if (seq === detailSeq) body.innerHTML = `<p class="cm-empty">${esc(err.message || err)}</p>`;

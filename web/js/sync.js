@@ -80,6 +80,80 @@ export const SyncEngine = {
     return supabase.rpc(fn, args);
   },
 
+  // Calls rpcAs with extra arguments that only a newer SQL file knows (the real open / close time of an offline shift).
+  // When the server does not have that file yet, the same call is repeated without them, so nothing is ever refused for it.
+  _optMissing: {},
+  async rpcAsOpt(fn, by, args, extra) {
+    if (this._optMissing[fn]) return this.rpcAs(fn, by, args);
+    const before = !!this._asMissing[fn];
+    const res = await this.rpcAs(fn, by, { ...args, ...extra });
+    const msg = res.error?.message || '';
+    if (res.error && (res.error.code === 'PGRST202' || /could not find the function|schema cache/i.test(msg))) {
+      this._asMissing[fn] = before;
+      this._optMissing[fn] = true;
+      return this.rpcAs(fn, by, args);
+    }
+    return res;
+  },
+
+  // What is still waiting to reach the server, for the sync icon on shifts:
+  //   open  = Map(local shift id -> outbox item)      close = Map(shift id -> outbox item)
+  async shiftSyncState() {
+    const open = new Map(), close = new Map();
+    try {
+      for (const it of await IDB.getOutbox()) {
+        if (it.type === 'OPEN_SHIFT' && it.payload?.localId) open.set(it.payload.localId, it);
+        else if (it.type === 'CLOSE_SHIFT' && it.payload?.shift_id) close.set(it.payload.shift_id, it);
+      }
+    } catch (e) { /* no icon rather than an error */ }
+    return { open, close };
+  },
+
+  // A shift saved on this device (temporary id) must ALWAYS have a queued "open" waiting for the server. If the queue entry
+  // is gone (cleared storage, an interrupted save, a past app version) the shift would stay "pending" for ever, so it is
+  // queued again from the copy kept in the shift history. When the server already has a shift opened at exactly that
+  // time by that person (the open went through but was never marked done), that one is adopted instead of opening a second.
+  async reconcileLocalShifts() {
+    if (!supabase || !navigator.onLine || this._reconciling) return;
+    this._reconciling = true;
+    try { await this._reconcileLocalShifts(); } finally { this._reconciling = false; }
+  },
+
+  async _reconcileLocalShifts() {
+    let list = [];
+    try { list = (await IDB.getShiftHistory()).filter((x) => typeof x.id === 'string' && x.id.startsWith('local-')); } catch (e) { return; }
+    if (!list.length) return;
+    const { open, close } = await this.shiftSyncState();
+    for (const s of list) {
+      if (open.has(s.id) || !s.shop_id || !s.opened_by || !s.opened_at) continue;
+      try {
+        const t0 = new Date(s.opened_at).getTime();
+        const { data: same } = await supabase.from('shifts').select('id, opened_at, closed_at')
+          .eq('shop_id', s.shop_id).eq('staff_id', s.opened_by)
+          .gte('opened_at', new Date(t0 - 120000).toISOString()).lte('opened_at', new Date(t0 + 120000).toISOString()).limit(1);
+        if (same && same[0]) {
+          await IDB.remapShiftId(s.id, same[0].id);
+          await IDB.removeShiftHistoryEntry(s.id);
+          for (const it of await IDB.getOutbox()) {
+            if (it.type === 'CLOSE_SHIFT' && it.payload?.shift_id === s.id) { it.payload.shift_id = same[0].id; await IDB.updateOutboxItem(it); }
+          }
+          window.dispatchEvent(new CustomEvent('qs:shift-open-synced', { detail: { localId: s.id, shift: { ...s, ...same[0], id: same[0].id, _offline: false } } }));
+          continue;
+        }
+        await IDB.queueOutbox('OPEN_SHIFT', {
+          shop_id: s.shop_id, localId: s.id, by: s.opened_by, by_name: s.opened_by_name || null,
+          opening_cash: Number(s.opening_cash) || 0, notes: s.notes || null, device: s.device || 'POS', opened_at: s.opened_at, requeued: true,
+        });
+        if (s.closed_at && !close.has(s.id)) {
+          await IDB.queueOutbox('CLOSE_SHIFT', {
+            shop_id: s.shop_id, shift_id: s.id, by: s.closed_by || s.opened_by, by_name: s.closed_by_name || null,
+            actual_cash: s.actual_cash ?? null, notes: s.notes || null, closed_at: s.closed_at, requeued: true,
+          });
+        }
+      } catch (e) { console.warn('[Sync] could not re-check offline shift', s.id, e); }
+    }
+  },
+
   // A refund: the server records it AND puts the stock back in one step (safe to retry). `missing: true` = the
   // server does not have the function yet (the caller then falls back to plain inserts, which cannot restore stock).
   _refundFnMissing: false,
@@ -264,6 +338,7 @@ export const SyncEngine = {
     // a sale was saved while a sync is running: remember it, it is sent as soon as this run ends
     if (this.isSyncing) { this._again = true; return; }
     if (!Net.up()) return;     // the connection recently failed: the Net check restarts the sync when it is back
+    await this.reconcileLocalShifts();       // makes sure every shift saved on this device is queued for the server
     // nothing waiting on this device: do nothing (no events, no screen updates)
     try {
       const [ob, po, pr] = await Promise.all([IDB.getOutbox(), IDB.getPendingOrders(), IDB.getPendingRefunds()]);
@@ -279,7 +354,11 @@ export const SyncEngine = {
       const outbox = await IDB.getOutbox();
       outbox.sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0));
       this._shiftIdMap = new Map(); // local (offline) shift id -> real server id, resolved within this pass
+      const blockedLocal = new Set();     // offline shifts the server refused in this pass
       for (const item of outbox) {
+        // a close for a shift that is still only on this device waits for its open (it is not sent with a temporary id)
+        if (item.type === 'CLOSE_SHIFT' && typeof item.payload?.shift_id === 'string' && item.payload.shift_id.startsWith('local-')
+            && !this._shiftIdMap.get(item.payload.shift_id)) continue;
         try {
           // Customers
           if (item.type === 'CREATE_CUSTOMER' || item.type === 'UPDATE_CUSTOMER') {
@@ -313,13 +392,22 @@ export const SyncEngine = {
           // Shift opened while offline -> tell the server now that we are back online
           else if (item.type === 'OPEN_SHIFT') {
             const p = item.payload;
-            const { data, error: shiftErr } = await this.rpcAs('open_shift', p.by, {
+            const { data, error: shiftErr } = await this.rpcAsOpt('open_shift', p.by, {
               p_shop_id: p.shop_id, p_opening_cash: p.opening_cash, p_notes: p.notes || null, p_device: p.device,
-            });
+            }, { p_opened_at: p.opened_at || null });
             if (shiftErr) throw shiftErr;
             if (data?.shift?.id) {
               this._shiftIdMap.set(p.localId, data.shift.id);
               await IDB.remapShiftId(p.localId, data.shift.id);
+              // a close that was queued for this shift must now point at the real shift, also in later passes
+              for (const other of outbox) {
+                if (other.type === 'CLOSE_SHIFT' && other.payload?.shift_id === p.localId) {
+                  other.payload.shift_id = data.shift.id;
+                  await IDB.updateOutboxItem(other);
+                }
+              }
+            } else {
+              await IDB.removeShiftHistoryEntry(p.localId).catch(() => {});   // the server answered without a shift: do not keep a copy that can never sync
             }
             window.dispatchEvent(new CustomEvent('qs:shift-open-synced', { detail: { localId: p.localId, shift: data?.shift || null } }));
           }
@@ -327,9 +415,9 @@ export const SyncEngine = {
           else if (item.type === 'CLOSE_SHIFT') {
             const p = item.payload;
             const resolvedId = this._shiftIdMap.get(p.shift_id) || p.shift_id;
-            const { data, error: shiftErr } = await this.rpcAs('close_shift', p.by, {
+            const { data, error: shiftErr } = await this.rpcAsOpt('close_shift', p.by, {
               p_shift_id: resolvedId, p_actual_cash: p.actual_cash, p_notes: p.notes || null,
-            });
+            }, { p_closed_at: p.closed_at || null });
             // the shift was already closed on the server (the first attempt got through before the connection
             // dropped, or another device closed it): there is nothing left to do - do not block the queue forever
             const alreadyClosed = shiftErr && /already (been )?closed|not open|no open shift|is closed/i.test(String(shiftErr.message || ''));
@@ -352,7 +440,21 @@ export const SyncEngine = {
               info,
             } }));
           }
-          break; // Stop outbox processing to maintain transaction order
+          // Refused by the server (not a connection problem): remember why on the item, show it on the shift, and carry on
+          // with the rest of the queue. Before, ONE refused shift stopped everything behind it for ever.
+          const msgText = String(err?.message || err || '');
+          const offlineLike = !navigator.onLine || err?.name === 'TypeError' || /failed to fetch|network|timeout|timed out|load failed|aborted/i.test(msgText);
+          if (!offlineLike) {
+            try {
+              item.attempts = (item.attempts || 0) + 1;
+              item.last_error = msgText.slice(0, 300);
+              item.last_error_at = new Date().toISOString();
+              await IDB.updateOutboxItem(item);
+            } catch (e) { /* ignore */ }
+            if (item.type === 'OPEN_SHIFT' && item.payload?.localId) blockedLocal.add(item.payload.localId);
+            continue;
+          }
+          break; // no connection: stop here and keep the order
         }
       }
 
