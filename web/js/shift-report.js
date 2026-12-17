@@ -58,6 +58,12 @@ export function nameFor(id) {
 // something is still unknown, from one small online lookup that gives up after 4 seconds.
 export async function fillNames(list, { network = false } = {}) {
   const rows = (list || []).map((s) => ({ ...s }));
+  // The database keeps the person who started a shift as staff_id. A shift closed before "close by someone else" existed
+  // was always closed by the person who started it, so that is who closed it.
+  rows.forEach((s) => {
+    if (!s.opened_by && s.staff_id) s.opened_by = s.staff_id;
+    if (s.closed_at && !s.closed_by && !s.closed_by_name && !s.closed_by_user && s.opened_by) s.closed_by = s.opened_by;
+  });
   const learn = [];
   rows.forEach((s) => {
     if (s.opened_by && s.opened_by_name) learn.push([s.opened_by, s.opened_by_name]);

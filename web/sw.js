@@ -1,4 +1,4 @@
-const CACHE_NAME = 'qs-pos-mobile-direct-v45';
+const CACHE_NAME = 'qs-pos-mobile-direct-v46';
 
 const CRITICAL_ASSETS = [
   './',

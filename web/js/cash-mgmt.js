@@ -384,12 +384,9 @@ function renderHistoryRows(rows) {
   return rows.map((x, i) => {
     const o = new Date(x.opened_at);
     const range = `${fmtTime(o)} - ${x.closed_at ? fmtTime(new Date(x.closed_at)) : 'Open'}`;
-    const openedBy = esc(x.opened_by_name || '-');
-    const people = x.closed_at
-      ? `Opened by ${openedBy} &middot; Closed by ${esc(x.closed_by_name || x.closed_by_user || '-')}`
-      : `Opened by ${openedBy}`;
+    // the list stays clean (date and time only); who opened and who closed is in the report you get by tapping a shift
     return `<button type="button" class="sh-item" data-i="${i}"><span class="sh-ico">${CLOCK}</span>
-      <span class="sh-txt"><b>${esc(fmtDay(o))}</b><small>${esc(range)}</small><small class="sh-people">${people}</small></span></button>`;
+      <span class="sh-txt"><b>${esc(fmtDay(o))}</b><small>${esc(range)}</small></span></button>`;
   }).join('');
 }
 

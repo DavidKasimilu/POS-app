@@ -7,6 +7,7 @@ import { IDB } from './idb.js';
 import { UI } from './ui.js';
 import { Net } from './net.js';
 import { isLocalId, LOCAL_ID_PREFIX, withTimeout, fillNames, totalsWithPending } from './shift-report.js';
+import { Terminal } from './terminal.js';
 
 const CACHE_KEY = 'qs_pos_shift_cache';
 const POLL_MS = 45000;
@@ -203,7 +204,7 @@ export const Shift = {
         p_shop_id: shopId,
         p_opening_cash: openingCash,
         p_notes: notes || null,
-        p_device: String(navigator.userAgent || '').slice(0, 120),
+        p_device: Terminal.shiftLabel(),
       }), 4000, 'open shift');
       if (error) {
         if (isNetworkError(error)) return this._startShiftOffline(shopId, openingCash, notes);
@@ -248,7 +249,7 @@ export const Shift = {
       by_name: Auth.currentProfile?.full_name || Auth.currentUser?.email || null,
       opening_cash: openedCash,
       notes: notes || null,
-      device: String(navigator.userAgent || '').slice(0, 120),
+      device: Terminal.shiftLabel(),
       opened_at: now,
     });
 

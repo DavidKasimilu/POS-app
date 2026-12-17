@@ -41,6 +41,13 @@ export const Terminal = {
     try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
     notify();
   },
+  // What a shift records as the device it was opened on: the POS name and key ("POS 1 (QS12345678)"), never the browser
+  // text. Back Office finds the terminal by the key, so the shift keeps showing the right POS after a rename.
+  shiftLabel() {
+    const t = this.get();
+    if (!t || !t.name) return 'POS';
+    return (t.pos_key ? `${t.name} (${t.pos_key})` : t.name).slice(0, 120);
+  },
   displayName() {
     return this.get()?.name || 'POS';
   },
