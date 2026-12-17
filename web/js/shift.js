@@ -10,7 +10,6 @@ import { isLocalId, LOCAL_ID_PREFIX, withTimeout, fillNames, totalsWithPending }
 
 const CACHE_KEY = 'qs_pos_shift_cache';
 const POLL_MS = 45000;
-const MANAGER_ROLES = ['admin', 'owner', 'manager'];
 // A shift opened while offline gets a temporary id (LOCAL_ID_PREFIX) until the server assigns the real one.
 // A request that hangs on a bad connection is treated like being offline: the action is saved on the device instead.
 const isNetworkError = (err) => /failed to fetch|network|load failed|err_internet|err_network|timed out|timeout/i.test(String(err?.message || err || ''));
@@ -76,11 +75,21 @@ export const Shift = {
     return tier !== 'staff';
   },
 
+  // May this person close a shift that somebody else started?  Administrators and owners always; a role only when
+  // "Close a shift started by someone else" is ticked for it in Back Office (a person with no saved role rights: managers).
+  // The server applies the same rule, so this only decides whether the button is offered.
+  canCloseOthers() {
+    const tier = String(Auth.currentProfile?.role || '').toLowerCase();
+    if (['admin', 'owner'].includes(tier)) return true;
+    const rights = Auth.currentProfile?.access_role?.rights;
+    if (Array.isArray(rights)) return rights.includes('*') || rights.includes('can_close_others_shift');
+    return tier === 'manager';
+  },
+
   canCloseCurrent() {
     const s = this.state.shift;
     if (!s) return false;
-    const role = String(Auth.currentProfile?.role || '').toLowerCase();
-    return MANAGER_ROLES.includes(role) || s.opened_by === Auth.currentUser?.id;
+    return (!!s.opened_by && s.opened_by === Auth.currentUser?.id) || this.canCloseOthers();
   },
 
   // ------------------------------------------------------------------ lifecycle
@@ -482,7 +491,7 @@ export const Shift = {
   },
 
   async openModal() {
-    if (!this.canStart()) {
+    if (!this.canStart() && !this.canCloseCurrent()) {
       showNotice({ title: 'Not available', message: 'You do not have permission to open the shift screen.' });
       return;
     }
@@ -544,12 +553,20 @@ export const Shift = {
 
     const actions = wrap.querySelector('#qs-shift-actions');
     if (!this.canCloseCurrent()) {
-      actions.innerHTML = '<p style="font-size:0.8rem; color:#64748b; margin:0;">Only the person who started this shift, or a manager, can close it.</p>';
+      actions.innerHTML = '<p style="font-size:0.8rem; color:#64748b; margin:0;">Only the person who started this shift, or someone allowed to close shifts started by others, can close it.</p>';
       return;
     }
     actions.innerHTML = `<button type="button" id="qs-shift-close-btn" class="btn-primary-blue btn-danger">CLOSE SHIFT / END OF DAY</button>`;
     actions.querySelector('#qs-shift-close-btn').onclick = () => {
+      // someone else started this shift: say plainly who will be recorded as having closed it
+      const startedBy = this.state.shift?.opened_by_name || '';
+      const me = Auth.currentProfile?.full_name || Auth.currentUser?.email || 'You';
+      const byOther = !!this.state.shift?.opened_by && this.state.shift.opened_by !== Auth.currentUser?.id;
+      const whoNote = byOther
+        ? `<p style="font-size:0.8rem; color:#475569; margin:0 0 12px;">Started by <b>${esc(startedBy || 'another person')}</b>. <b>${esc(me)}</b> will be recorded as the person who closed it.</p>`
+        : '';
       actions.innerHTML = `
+        ${whoNote}
         <label style="display:block; font-size:0.75rem; font-weight:700; color:#475569; margin-bottom:6px;">Cash counted in the drawer (${cur}) &middot; optional</label>
         <input id="qs-close-cash" type="number" inputmode="decimal" min="0" step="0.01" placeholder="${money(expectedNow)}" style="width:100%; box-sizing:border-box; padding:12px; font-size:1.1rem; border:1.5px solid #cbd5e1; border-radius:10px; margin-bottom:12px;" />
         <input id="qs-close-notes" type="text" maxlength="200" placeholder="Note (optional)" style="width:100%; box-sizing:border-box; padding:12px; border:1.5px solid #cbd5e1; border-radius:10px; margin-bottom:14px;" />

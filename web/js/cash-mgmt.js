@@ -305,7 +305,7 @@ function updateDiff() {
 
 function openShiftEnd() {
   if (!Shift.state.shift || !report) return UI.alert('There is no open shift.');
-  if (!Shift.canCloseCurrent()) return showNotice({ title: 'Not allowed', message: 'Only the person who started this shift, or a manager, can end it.' });
+  if (!Shift.canCloseCurrent()) return showNotice({ title: 'Not allowed', message: 'Only the person who started this shift, or someone allowed to close shifts started by others, can end it.' });
   $('se-expected').textContent = money(report.expected);
   $('se-actual').value = '';
   $('se-print').checked = true;
