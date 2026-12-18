@@ -25,6 +25,7 @@ import { ShopSwitch } from './shop-switch.js';
 import { PosLayout } from './pos-layout.js';
 import { ReceiptDesign } from './receipt-design.js';
 import { Charges, chargeLinesOf } from './charges.js';
+import { Discounts } from './discounts.js';
 import { StoreSettings } from './store-settings.js';
 
 let pendingEmail = '';
@@ -516,15 +517,16 @@ function bindDrawerRoleTip() {
 
 function paintDrawer() {
   bindDrawerRoleTip();
-  // the menu shows the role (Admin, Cashier, or the name of the custom role); tapping it shows the person's name for 2 s
+  // the menu shows the person's first name; tapping it shows their role (Admin, Cashier, or the custom role) for 2 s
   const rawRole = String(Auth.currentProfile?.access_role?.name || Auth.currentProfile?.role || 'cashier').replace(/[_-]+/g, ' ').trim();
   const roleName = /^(admin|administrator|owner)$/i.test(rawRole) ? 'Admin' : rawRole.charAt(0).toUpperCase() + rawRole.slice(1);
   const fullName = String(Auth.currentProfile?.full_name || '').trim();
+  const firstName = fullName.split(/\s+/)[0] || '';
   const t = Terminal.get();
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  set('drawer-user-role', roleName);
+  set('drawer-user-role', firstName || roleName);
   const roleEl = document.getElementById('drawer-user-role');
-  if (roleEl) roleEl.dataset.person = fullName || String(Auth.currentProfile?.email || '');
+  if (roleEl) roleEl.dataset.person = firstName ? roleName : '';
   set('drawer-device-id', t ? t.name : 'POS (not registered)');
   set('drawer-shop-name', Auth.currentShop?.name || 'QuickSell Terminal');
   document.getElementById('drawer-shop-btn')?.classList.toggle('multi', ShopSwitch.options().length > 1);
@@ -562,9 +564,10 @@ function bootTerminal() {
     // the receipt design set in the back office: fetched now and whenever the phone gets back online / comes back to the screen
     ReceiptDesign.refresh();
     Charges.refresh();
+    Discounts.refresh();
     StoreSettings.refresh();       // the other Back Office settings (switches, software setup, QR); stored, not acted on yet
-    window.addEventListener('online', () => { ReceiptDesign.refresh(); Charges.refresh(); StoreSettings.refresh(); });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ReceiptDesign.refresh(); Charges.refresh(); StoreSettings.refresh(); } });
+    window.addEventListener('online', () => { ReceiptDesign.refresh(); Charges.refresh(); Discounts.refresh(); StoreSettings.refresh(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ReceiptDesign.refresh(); Charges.refresh(); Discounts.refresh(); StoreSettings.refresh(); } });
     const refreshRights = () => Auth.refreshAccessRole().then((changed) => { if (changed) applyRoleAccess(); });
     setInterval(refreshRights, 90000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshRights(); });
@@ -1611,12 +1614,25 @@ function bindTerminalActions() {
 
   const ticketDiscBtn = document.getElementById('btn-apply-ticket-discount');
   if (ticketDiscBtn) {
-    ticketDiscBtn.onclick = (e) => {
+    ticketDiscBtn.onclick = async (e) => {
       e.preventDefault();
-      const curDiscount = Cart.ticketDiscount || 0;
-      const entered = prompt('Enter order discount amount:', curDiscount > 0 ? curDiscount : '');
-      if (entered !== null) {
-        Cart.setTicketDiscount(entered);
+      const cur = Cart.ticketDiscount || 0;
+      let value = cur > 0 ? String(cur) : '';
+      for (;;) {
+        const entered = await UI.prompt('Enter amount or discount code', { title: 'Discount', inputmode: 'text', value });
+        if (entered === null) return;
+        const typed = entered.replace(/,/g, '').trim();
+        if (typed === '' || /^\d*\.?\d+$/.test(typed)) { Cart.setTicketDiscount(typed); return; }   // an amount (empty clears it)
+        const found = await Discounts.find(typed);
+        let res = found.error ? found : null;
+        if (!res) {
+          const t = Cart.getTotals();
+          res = Discounts.amountFor(found.plan, { subtotal: t.subtotal, lineDiscount: t.discountAmount - Cart.ticketDiscount, itemCount: t.itemCount });
+        }
+        if (res.error) { UI.toast(res.error); value = entered; continue; }
+        Cart.setTicketDiscount(res.amount);
+        UI.toast(`Discount applied: ${found.plan.name || typed.toUpperCase()}`);
+        return;
       }
     };
   }
