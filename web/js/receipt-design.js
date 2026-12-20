@@ -10,6 +10,7 @@
 import { Auth, supabase } from './auth.js';
 import { IDB } from './idb.js';
 import { Currency } from './currency.js';
+import { StoreSettings } from './store-settings.js';
 import { chargeLinesOf } from './charges.js';
 
 const CFG_KEY = 'qs_receipt_design';        // { [shopId]: { cfg|null, at } }
@@ -204,7 +205,7 @@ export function receiptParts(order, items, payments) {
     ? clean(Auth.currentProfile?.full_name) : '');
 
   const cust = order.customer && clean(order.customer.name) ? order.customer : null;
-  const customer = cust && d.show_customer !== false ? { name: clean(cust.name), phone: clean(cust.phone), address: addr(cust), email: clean(cust.email) } : null;
+  const customer = cust && d.show_customer !== false ? { name: clean(cust.name), phone: clean(cust.phone), address: addr(cust), email: StoreSettings.addon('email') ? clean(cust.email) : '' } : null;
 
   const lines = list.map((i, idx) => {
     const code = d.product_code ? clean(skuById.get(String(i.product_id))) : '';

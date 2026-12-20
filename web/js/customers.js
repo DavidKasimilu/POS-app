@@ -5,6 +5,7 @@ import { IDB } from './idb.js';
 import { Cart } from './cart.js';
 import { Currency } from './currency.js';
 import { UI } from './ui.js';
+import { StoreSettings } from './store-settings.js';
 import { upsertCustomerRow } from './customer-db.js';
 
 const $ = (id) => document.getElementById(id);
@@ -104,7 +105,7 @@ async function renderList() {
       <div class="cu-avatar">${avatarHtml(c)}</div>
       <div class="cu-row-main">
         <div class="cu-row-name">${esc(fullName(c))}${c.customer_code ? ` - ${esc(c.customer_code)}` : ''}</div>
-        <div class="cu-row-sub">${esc(c.email || '')}${c.email && c.phone ? '&nbsp;&nbsp;&nbsp;' : ''}${esc(c.phone || '')}</div>
+        <div class="cu-row-sub">${StoreSettings.addon('email') ? esc(c.email || '') : ''}${StoreSettings.addon('email') && c.email && c.phone ? '&nbsp;&nbsp;&nbsp;' : ''}${esc(c.phone || '')}</div>
       </div>
       <button type="button" class="cu-plus" data-add="${esc(c.id)}" aria-label="Add to receipt"><i data-lucide="plus"></i></button>
     </div>`).join('');
@@ -199,7 +200,7 @@ function renderProfile() {
   body.innerHTML = `
     <div class="cp-head"><div class="cp-photo">${avatarHtml(c)}</div><div class="cp-name">${esc(fullName(c))}</div></div>
     <div class="cp-rows">
-      ${c.email ? profileRow('mail', c.email) : ''}
+      ${c.email && StoreSettings.addon('email') ? profileRow('mail', c.email) : ''}
       ${c.phone ? profileRow('phone', c.phone) : ''}
       ${addr ? profileRow('map-pin', addr) : ''}
       ${c.customer_code ? profileRow('barcode', c.customer_code) : ''}
@@ -318,6 +319,7 @@ async function openForm(c) {
   $('cf-first').value = c ? (c.first_name || fullName(c).split(' ')[0] || '') : '';
   $('cf-last').value = c ? (c.last_name || fullName(c).split(' ').slice(1).join(' ') || '') : '';
   $('cf-email').value = c?.email || '';
+  $('cf-email').closest('.cu-field').classList.toggle('hidden', !StoreSettings.addon('email'));   // Email add-on off: no email field
   $('cf-phone').value = c?.phone || '';
   $('cf-code').value = c ? (c.customer_code || '') : nextCode();
   $('cf-address').value = c?.address || '';
@@ -342,7 +344,7 @@ function validate() {
   setErr('cf-first', first ? '' : 'This field cannot be blank');
   if (!first) ok = false;
   const email = $('cf-email').value.trim();
-  const badEmail = email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const badEmail = StoreSettings.addon('email') && email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   setErr('cf-email', badEmail ? 'Enter a valid email address' : '');
   if (badEmail) ok = false;
   const code = $('cf-code').value.trim();

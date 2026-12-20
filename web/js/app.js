@@ -565,7 +565,8 @@ function bootTerminal() {
     ReceiptDesign.refresh();
     Charges.refresh();
     Discounts.refresh();
-    StoreSettings.refresh();       // the other Back Office settings (switches, software setup, QR); stored, not acted on yet
+    StoreSettings.refresh();       // Back Office settings: payment methods, software setup, QR; and the add-ons set by the developers (email)
+    setInterval(() => StoreSettings.refresh(), 120000);   // a till left open all day still picks up a change within a couple of minutes
     window.addEventListener('online', () => { ReceiptDesign.refresh(); Charges.refresh(); Discounts.refresh(); StoreSettings.refresh(); });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ReceiptDesign.refresh(); Charges.refresh(); Discounts.refresh(); StoreSettings.refresh(); } });
     const refreshRights = () => Auth.refreshAccessRole().then((changed) => { if (changed) applyRoleAccess(); });
@@ -1083,6 +1084,8 @@ async function openReceiptView(orderId) {
   const totalQty = items.reduce((s, i) => s + Number(i.quantity || 0), 0);
   const posName = Terminal.get()?.name || '';
 
+  const sendItem = document.querySelector('#rv-menu [data-rv="send"]');
+  if (sendItem) sendItem.style.display = StoreSettings.addon('email') ? '' : 'none';   // Email add-on off: no "Send receipt" by email
   document.getElementById('rv-title').textContent = isRefund ? `Refund #${ref.tag}` : order.receipt_no;
   document.getElementById('rv-body').innerHTML = `
     ${isRefund && ref.original ? `<div class="rv-ref">#${escHtml(ref.original)}</div>` : ''}
@@ -1093,7 +1096,7 @@ async function openReceiptView(orderId) {
       ${customer ? `<div>Customer: ${escHtml(customer.name)}</div>` : ''}
       ${customer && Customers.addressLine(customer) ? `<div>Address: ${escHtml(Customers.addressLine(customer))}</div>` : ''}
       ${customer && customer.phone ? `<div>Phone: ${escHtml(customer.phone)}</div>` : ''}
-      ${customer && customer.email ? `<div>Email: ${escHtml(customer.email)}</div>` : ''}
+      ${customer && customer.email && StoreSettings.addon('email') ? `<div>Email: ${escHtml(customer.email)}</div>` : ''}
       ${posName ? `<div>POS: ${escHtml(posName)}</div>` : ''}
       <div>Date: ${escHtml(dayLabel(new Date(order.created_at)))} ${new Date(order.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
       ${!isRefund && order.order_status && order.order_status !== 'completed' ? `<div>Status: ${escHtml(order.order_status)}</div>` : ''}

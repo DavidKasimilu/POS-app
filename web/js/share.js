@@ -3,6 +3,7 @@ import { supabase } from './auth.js';
 import { CONFIG } from './config.js';
 import { Currency } from './currency.js';
 import { UI } from './ui.js';
+import { StoreSettings } from './store-settings.js';
 import { ReceiptDesign, receiptParts } from './receipt-design.js';
 
 // ---------- Text (chat apps: proportional font, so no column alignment) ----------
@@ -124,6 +125,7 @@ async function isOnServer(orderId) {
 }
 
 export async function emailReceipt(order, email) {
+  if (!StoreSettings.addon('email')) throw new Error('Email is not enabled for this business.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) throw new Error('Enter a valid email address.');
   if (!navigator.onLine) throw new Error('Connect to the internet to email a receipt.');
   const { data } = await supabase.auth.getSession();
@@ -190,6 +192,8 @@ const svg = (k) => `<svg viewBox="0 0 24 24" width="44" height="44" fill="none" 
 
 export function openShareDialog(order, items, payments, opts = {}) {
   document.getElementById('qs-share-dialog')?.remove();
+  const emailOn = StoreSettings.addon('email');
+  const startMode = emailOn || opts.mode !== 'email' ? (opts.mode || 'text') : 'text';
   const wrap = document.createElement('div');
   wrap.id = 'qs-share-dialog';
   wrap.style.cssText = 'position:fixed; inset:0; z-index:9900; background:rgba(15,23,42,.55); display:flex; align-items:center; justify-content:center; padding:20px;';
@@ -203,9 +207,9 @@ export function openShareDialog(order, items, payments, opts = {}) {
   wrap.innerHTML = `
     <div style="background:#fff; width:100%; max-width:420px; border-radius:14px; padding:22px 18px 14px;">
       <div style="text-align:center; font-weight:700; margin-bottom:18px;">Share receipt</div>
-      <div style="display:flex; gap:4px;">$${['text','pdf','link','email'].map((k) => opt(k, { text: 'Text', pdf: 'PDF', link: 'Link', email: 'Email' }[k], (opts.mode || 'text') === k)).join('')}</div>
+      <div style="display:flex; gap:4px;">$${['text','pdf','link', ...(emailOn ? ['email'] : [])].map((k) => opt(k, { text: 'Text', pdf: 'PDF', link: 'Link', email: 'Email' }[k], startMode === k)).join('')}</div>
       <input id="qs-share-email" type="email" inputmode="email" placeholder="Customer email address" value="${(opts.email || '').replace(/"/g, '&quot;')}"
-        style="display:${(opts.mode || 'text') === 'email' ? 'block' : 'none'}; width:100%; margin-top:16px; padding:10px 4px; border:0; border-bottom:1.5px solid #cbd5e1; outline:none; font-size:1rem;" />
+        style="display:${startMode === 'email' ? 'block' : 'none'}; width:100%; margin-top:16px; padding:10px 4px; border:0; border-bottom:1.5px solid #cbd5e1; outline:none; font-size:1rem;" />
       <div id="qs-share-err" style="color:#b91c1c; font-size:0.85rem; margin-top:10px; min-height:1em;"></div>
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:8px;">
         <button type="button" id="qs-share-cancel" style="border:0; background:none; color:#0f766e; font-weight:800; padding:12px 16px;">CANCEL</button>

@@ -5,13 +5,17 @@ import { Prefs, Device } from './prefs.js';
 import { printReceipt } from './receipt.js';
 import { openShareDialog, emailReceipt } from './share.js';
 import { UI } from './ui.js';
+import { StoreSettings } from './store-settings.js';
 
 const $ = (id) => document.getElementById(id);
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const fmt = (n) => Currency.fmt(n);
 const show = (id) => $(id).classList.remove('hidden');
 const hide = (id) => $(id).classList.add('hidden');
-const METHODS = [['cash', 'Cash'], ['mpesa', 'Mobile Money'], ['card', 'Card']];
+const ALL_METHODS = [['cash', 'Cash'], ['mpesa', 'Mobile Money'], ['card', 'Card']];
+// only the methods the business left on in Back Office > Settings > Payment types
+const methods = () => { const on = StoreSettings.enabledPayMethods(); return ALL_METHODS.filter(([k]) => on.includes(k)); };
+const firstMethod = () => methods()[0][0];
 const MAX_PARTS = 8;
 
 let commit = null;      // async (payments) => { order, synced } | null
@@ -58,6 +62,13 @@ async function finalize(payments, change) {
 }
 
 // ---------------- Payment screen ----------------
+// hides the buttons of switched-off methods; if the one chosen was switched off, moves to the first one that is on
+function applyMethods() {
+  const on = methods().map(([k]) => k);
+  document.querySelectorAll('[data-pay-method]').forEach((b) => { b.style.display = on.includes(b.dataset.payMethod) ? '' : 'none'; });
+  if (!on.includes(method)) setMethod(on[0]);
+}
+
 function setMethod(m) {
   method = m;
   document.querySelectorAll('[data-pay-method]').forEach((b) => b.classList.toggle('active', b.dataset.payMethod === m));
@@ -95,7 +106,8 @@ function open() {
   $('pay-cur').textContent = Currency.code;
   $('pay-cash-input').value = total.toFixed(2);
   $('pay-ref').value = '';
-  setMethod('cash');
+  applyMethods();
+  setMethod(firstMethod());
   updateChange();
   hide('screen-split');
   hide('screen-paid');
@@ -129,6 +141,8 @@ function rebalance(fixedIdx = -1) {
 }
 
 function renderSplit() {
+  const allowed = methods().map(([k]) => k);
+  rows.forEach((r) => { if (!r.paid && !allowed.includes(r.method)) r.method = allowed[0]; });
   $('split-remaining').textContent = fmt(Math.max(0, remaining()));
   $('split-cur').textContent = Currency.code;
   $('split-count').textContent = rows.length;
@@ -139,7 +153,7 @@ function renderSplit() {
           <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg>
         </button>
         <select data-act="method" ${r.paid ? 'disabled' : ''}>
-          ${METHODS.map(([v, l]) => `<option value="${v}" ${v === r.method ? 'selected' : ''}>${l}</option>`).join('')}
+          ${methods().map(([v, l]) => `<option value="${v}" ${v === r.method ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
         <input type="number" inputmode="decimal" step="0.01" min="0" data-act="amount" value="${r.amount.toFixed(2)}" ${r.paid ? 'disabled' : ''} />
         <button type="button" class="split-charge" data-act="charge" ${r.paid ? 'data-paid="1" disabled' : ''}>${r.paid ? 'PAID' : 'CHARGE'}</button>
@@ -149,7 +163,7 @@ function renderSplit() {
 }
 
 function openSplit() {
-  rows = [{ method: 'cash', amount: 0, ref: '', paid: false }, { method: 'cash', amount: 0, ref: '', paid: false }];
+  rows = [{ method: firstMethod(), amount: 0, ref: '', paid: false }, { method: firstMethod(), amount: 0, ref: '', paid: false }];
   rebalance();
   hide('screen-payment');
   show('screen-split');
@@ -217,7 +231,7 @@ function onSplitClick(e) {
 function stepParts(delta) {
   if (delta > 0) {
     if (rows.length >= MAX_PARTS) return;
-    rows.push({ method: 'cash', amount: 0, ref: '', paid: false });
+    rows.push({ method: firstMethod(), amount: 0, ref: '', paid: false });
   } else {
     const unpaid = rows.map((_, i) => i).filter((i) => !rows[i].paid);
     if (unpaid.length <= 1) return;
@@ -244,6 +258,8 @@ function showPaid(change) {
   $('paid-total').textContent = fmt(o.total);
   $('paid-change').textContent = fmt(change);
   $('paid-email').value = saleEmail;
+  // the Email add-on is off for this business: no email box on the receipt screen
+  document.querySelector('#screen-paid .paid-email').classList.toggle('hidden', !StoreSettings.addon('email'));
   $('paid-offline').classList.toggle('hidden', !!sale.synced);
   show('screen-paid');
   Device.success();
@@ -270,6 +286,7 @@ function bind() {
   if (bound) return;
   bound = true;
   document.querySelectorAll('[data-pay-method]').forEach((b) => { b.onclick = () => setMethod(b.dataset.payMethod); });
+  window.addEventListener('qs:store-settings-refreshed', () => { if (!$('screen-payment').classList.contains('hidden')) applyMethods(); });
   $('pay-cash-input').oninput = updateChange;
   $('pay-cash-input').onfocus = (e) => e.target.select();
   $('btn-pay-back').onclick = () => hide('screen-payment');
